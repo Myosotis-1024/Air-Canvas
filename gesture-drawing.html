@@ -1,0 +1,972 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Air Canvas™ - 手势绘画系统</title>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1646424915/hands.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: Arial, sans-serif; background: #000; color: #fff; height: 100vh; }
+        
+        .container {
+            display: flex;
+            height: 100vh;
+            padding: 10px;
+            gap: 10px;
+        }
+        
+        .camera-section {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            min-width: 400px;
+        }
+        
+        .camera-box {
+            flex: 2;
+            background: #111;
+            border-radius: 8px;
+            overflow: hidden;
+            position: relative;
+        }
+        
+        #video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        
+        #handCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        
+        .debug-box {
+            flex: 1;
+            background: #111;
+            border-radius: 8px;
+            padding: 15px;
+            overflow-y: auto;
+        }
+        
+        .debug-item {
+            margin: 5px 0;
+            font-size: 14px;
+        }
+        
+        .debug-value {
+            color: #4ade80;
+            font-weight: bold;
+        }
+        
+        .warning {
+            color: #ff4444;
+            font-weight: bold;
+        }
+        
+        .success {
+            color: #4ade80;
+            font-weight: bold;
+        }
+        
+        .canvas-section {
+            flex: 2;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        
+        .canvas-box {
+            flex: 3;
+            background: #111;
+            border-radius: 8px;
+            overflow: hidden;
+            position: relative;
+        }
+        
+        #outputCanvas {
+            width: 100%;
+            height: 100%;
+            background: #111;
+            display: block;
+        }
+        
+        .control-box {
+            flex: 1;
+            background: #111;
+            border-radius: 8px;
+            padding: 15px;
+        }
+        
+        .btn {
+            padding: 10px 15px;
+            margin: 5px;
+            background: #333;
+            border: none;
+            border-radius: 5px;
+            color: white;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        
+        .btn:hover {
+            background: #444;
+        }
+        
+        .btn.active {
+            background: #4ade80;
+            color: #000;
+            font-weight: bold;
+        }
+        
+        .color-btn {
+            width: 25px;
+            height: 25px;
+            border-radius: 50%;
+            margin: 5px;
+            border: 2px solid transparent;
+            cursor: pointer;
+            display: inline-block;
+            transition: transform 0.2s;
+        }
+        
+        .color-btn:hover {
+            transform: scale(1.2);
+        }
+        
+        .color-btn.selected {
+            border-color: white;
+            transform: scale(1.2);
+        }
+        
+        .status-overlay {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(0,0,0,0.8);
+            padding: 10px;
+            border-radius: 5px;
+            font-size: 12px;
+            z-index: 10;
+            backdrop-filter: blur(5px);
+        }
+        
+        .test-point {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: red;
+            transform: translate(-50%, -50%);
+            z-index: 5;
+            box-shadow: 0 0 10px red;
+        }
+        
+        .instructions {
+            position: absolute;
+            bottom: 10px;
+            left: 10px;
+            background: rgba(0,0,0,0.7);
+            padding: 10px;
+            border-radius: 5px;
+            font-size: 12px;
+            max-width: 300px;
+            backdrop-filter: blur(5px);
+        }
+        
+        .shortcuts-box {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: rgba(0,0,0,0.8);
+            padding: 10px;
+            border-radius: 5px;
+            font-size: 12px;
+            max-width: 200px;
+            backdrop-filter: blur(5px);
+        }
+        
+        .shortcut-item {
+            margin: 5px 0;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .shortcut-icon {
+            font-size: 16px;
+            width: 20px;
+            text-align: center;
+        }
+        
+        .gesture-status {
+            position: absolute;
+            bottom: 50px;
+            right: 10px;
+            background: rgba(0,0,0,0.8);
+            padding: 10px;
+            border-radius: 5px;
+            font-size: 12px;
+            backdrop-filter: blur(5px);
+        }
+        
+        .clear-notice {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(255, 0, 0, 0.8);
+            color: white;
+            padding: 20px;
+            border-radius: 10px;
+            font-size: 24px;
+            font-weight: bold;
+            display: none;
+            z-index: 100;
+            animation: fadeInOut 2s;
+        }
+        
+        @keyframes fadeInOut {
+            0% { opacity: 0; transform: translate(-50%, -50%) scale(0.5); }
+            20% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
+            40% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+            80% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -50%) scale(0.5); }
+        }
+        
+        .threshold-info {
+            color: #ffcc00;
+            font-size: 11px;
+        }
+        
+        .threshold-high {
+            color: #4ade80;
+            font-weight: bold;
+        }
+        
+        .sensitivity-meter {
+            width: 100%;
+            height: 10px;
+            background: linear-gradient(to right, #ff0000, #ff9900, #4ade80);
+            border-radius: 5px;
+            margin-top: 5px;
+            position: relative;
+        }
+        
+        .sensitivity-indicator {
+            position: absolute;
+            top: -5px;
+            width: 4px;
+            height: 20px;
+            background: white;
+            transform: translateX(-50%);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="camera-section">
+            <div class="camera-box">
+                <video id="video" playsinline autoplay muted></video>
+                <canvas id="handCanvas"></canvas>
+                <div class="status-overlay">
+                    <div>MediaPipe状态: <span id="mpStatus" class="debug-value">初始化...</span></div>
+                    <div>检测到手: <span id="handCount" class="debug-value">0</span></div>
+                    <div>捏合距离: <span id="pinchValue" class="debug-value">0.00</span></div>
+                    <div class="threshold-info threshold-high">阈值: <span id="thresholdDisplay">0.04</span> (高精度)</div>
+                    <div class="sensitivity-meter">
+                        <div class="sensitivity-indicator" id="sensitivityIndicator" style="left: 4%;"></div>
+                    </div>
+                </div>
+                <div class="test-point" id="testPoint" style="display:none;"></div>
+                <div class="shortcuts-box">
+                    <div style="margin-bottom: 5px; font-weight: bold;">快捷手势</div>
+                    <div class="shortcut-item">
+                        <div class="shortcut-icon">👌</div>
+                        <div>捏合 - 绘画</div>
+                    </div>
+                    <div class="shortcut-item">
+                        <div class="shortcut-icon">✌️</div>
+                        <div>剪刀手 - 清空画板</div>
+                    </div>
+                    <div class="shortcut-item">
+                        <div class="shortcut-icon">👆</div>
+                        <div>伸食指 - 选择工具</div>
+                    </div>
+                    <div style="margin-top: 10px; font-size: 10px; color: #4ade80;">
+                        ✅ 捏合阈值: 0.04<br>需要手指靠近
+                    </div>
+                </div>
+                <div class="gesture-status" id="gestureStatus">
+                    手势: <span id="currentGesture">等待检测</span>
+                </div>
+                <div class="clear-notice" id="clearNotice">✌️ 画板已清空！</div>
+            </div>
+            
+            <div class="debug-box">
+                <h4>调试信息</h4>
+                <div class="debug-item">摄像头状态: <span id="camDebug" class="debug-value">等待...</span></div>
+                <div class="debug-item">帧处理: <span id="frameDebug" class="debug-value">未开始</span></div>
+                <div class="debug-item">检测状态: <span id="landmarkDebug" class="debug-value">无</span></div>
+                <div class="debug-item">手势识别: <span id="gestureDebug" class="debug-value">等待...</span></div>
+                <div class="debug-item">捏合状态: <span id="pinchDebug">未捏合</span></div>
+                <div class="debug-item">剪刀手状态: <span id="scissorsDebug">未检测</span></div>
+                <div class="debug-item">阈值状态: <span id="thresholdStatus" class="threshold-high">0.04 (高精度)</span></div>
+                <div class="debug-item">错误信息: <span id="errorDebug" style="color:#ff4444">无</span></div>
+                <div class="instructions">
+                    <strong>使用说明:</strong><br>
+                    1. <span class="success">👌 捏合手势</span> - 开始绘画<br>
+                    2. <span class="warning">✌️ 剪刀手势</span> - 清空画板<br>
+                    3. <span class="threshold-high">捏合阈值: 0.04</span><br>
+                    4. 手指需要靠近才能绘画
+                </div>
+            </div>
+        </div>
+        
+        <div class="canvas-section">
+            <div class="canvas-box">
+                <canvas id="outputCanvas"></canvas>
+            </div>
+            
+            <div class="control-box">
+                <div style="margin-bottom: 15px;">
+                    <button class="btn active" onclick="selectTool('pen')">画笔</button>
+                    <button class="btn" onclick="selectTool('eraser')">橡皮擦</button>
+                    <button class="btn" onclick="clearCanvasWithAnimation()">清空画板</button>
+                </div>
+                
+                <div style="margin-bottom: 15px;">
+                    <div style="margin-bottom: 8px;">颜色选择:</div>
+                    <div class="color-btn selected" style="background:#ff0000" onclick="selectColor('#ff0000')"></div>
+                    <div class="color-btn" style="background:#00ff00" onclick="selectColor('#00ff00')"></div>
+                    <div class="color-btn" style="background:#0000ff" onclick="selectColor('#0000ff')"></div>
+                    <div class="color-btn" style="background:#ffff00" onclick="selectColor('#ffff00')"></div>
+                    <div class="color-btn" style="background:#ffffff" onclick="selectColor('#ffffff')"></div>
+                    <div class="color-btn" style="background:#ff00ff" onclick="selectColor('#ff00ff')"></div>
+                </div>
+                
+                <div>
+                    <div style="margin-bottom: 8px;">画笔大小: <span id="sizeValue">5</span></div>
+                    <input type="range" id="sizeSlider" min="1" max="30" value="5" style="width:100%">
+                </div>
+                
+                <div style="margin-top: 20px; padding-top: 15px; border-top: 1px solid #333;">
+                    <div style="font-size: 12px; color: #888; margin-bottom: 5px;">手势设置:</div>
+                    <div style="font-size: 11px; color: #aaa;">
+                        • 捏合阈值: <span id="thresholdValue" class="threshold-high">0.04</span><br>
+                        • 剪刀手检测: 已启用<br>
+                        • 方向: 无镜像<br>
+                        • 精度: <span class="threshold-high">高</span>
+                    </div>
+                    <div style="margin-top: 10px; font-size: 10px; color: #4ade80;">
+                        💡 提示: 需要拇指和食指靠近 (距离 < 0.04)
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 全局变量
+        let video, handCanvas, handCtx, outputCanvas, outputCtx;
+        let hands = null;
+        let currentTool = 'pen';
+        let currentColor = '#ff0000';
+        let currentSize = 5;
+        let isDrawing = false;
+        let lastX = 0, lastY = 0;
+        let isMediaPipeLoaded = false;
+        let lastHandUpdate = 0;
+        let lastGestureTime = 0;
+        let gestureCooldown = 1000; // 手势冷却时间1秒
+        
+        // 手势阈值设置 - 修改为0.04（高精度）
+        const PINCH_THRESHOLD = 0.04; // 从0.03改为0.04，稍微宽松
+        
+        // 手部关键点索引
+        const HAND_LANDMARKS = {
+            WRIST: 0,
+            THUMB_CMC: 1, THUMB_MCP: 2, THUMB_IP: 3, THUMB_TIP: 4,
+            INDEX_FINGER_MCP: 5, INDEX_FINGER_PIP: 6, INDEX_FINGER_DIP: 7, INDEX_FINGER_TIP: 8,
+            MIDDLE_FINGER_MCP: 9, MIDDLE_FINGER_PIP: 10, MIDDLE_FINGER_DIP: 11, MIDDLE_FINGER_TIP: 12,
+            RING_FINGER_MCP: 13, RING_FINGER_PIP: 14, RING_FINGER_DIP: 15, RING_FINGER_TIP: 16,
+            PINKY_MCP: 17, PINKY_PIP: 18, PINKY_DIP: 19, PINKY_TIP: 20
+        };
+        
+        // 初始化
+        async function init() {
+            console.log("🔄 开始初始化系统 (高精度版)...");
+            console.log(`📊 捏合阈值设置为: ${PINCH_THRESHOLD} (高精度)`);
+            
+            try {
+                // 获取DOM元素
+                video = document.getElementById('video');
+                handCanvas = document.getElementById('handCanvas');
+                handCtx = handCanvas.getContext('2d');
+                outputCanvas = document.getElementById('outputCanvas');
+                outputCtx = outputCanvas.getContext('2d');
+                
+                // 设置画布大小
+                resizeCanvases();
+                window.addEventListener('resize', resizeCanvases);
+                
+                // 初始化画布
+                outputCtx.fillStyle = '#111';
+                outputCtx.fillRect(0, 0, outputCanvas.width, outputCanvas.height);
+                outputCtx.lineCap = 'round';
+                outputCtx.lineJoin = 'round';
+                
+                // 初始化UI
+                initUI();
+                
+                // 显示阈值信息
+                document.getElementById('thresholdValue').textContent = PINCH_THRESHOLD.toFixed(2);
+                document.getElementById('thresholdDisplay').textContent = PINCH_THRESHOLD.toFixed(2);
+                
+                // 更新灵敏度指示器位置 (0.04 = 4%)
+                document.getElementById('sensitivityIndicator').style.left = '4%';
+                
+                // 初始化摄像头
+                await initCamera();
+                
+                // 初始化MediaPipe
+                await initMediaPipeSimple();
+                
+                // 设置鼠标绘画（备用）
+                setupMouseDrawing();
+                
+                updateDebug('camDebug', '✅ 摄像头就绪');
+                
+            } catch (error) {
+                console.error("初始化失败:", error);
+                updateDebug('camDebug', '❌ 摄像头失败');
+                updateDebug('errorDebug', error.message);
+                setupMouseDrawing();
+            }
+        }
+        
+        // 初始化UI
+        function initUI() {
+            // 画笔大小滑块
+            const sizeSlider = document.getElementById('sizeSlider');
+            sizeSlider.addEventListener('input', function() {
+                currentSize = parseInt(this.value);
+                document.getElementById('sizeValue').textContent = currentSize;
+            });
+            
+            // 添加键盘快捷键
+            document.addEventListener('keydown', (e) => {
+                switch(e.key.toLowerCase()) {
+                    case 'p':
+                        selectTool('pen');
+                        break;
+                    case 'e':
+                        selectTool('eraser');
+                        break;
+                    case 'c':
+                        clearCanvasWithAnimation();
+                        break;
+                    case '1':
+                        selectColor('#ff0000');
+                        break;
+                    case '2':
+                        selectColor('#00ff00');
+                        break;
+                    case '3':
+                        selectColor('#0000ff');
+                        break;
+                    case '4':
+                        selectColor('#ffff00');
+                        break;
+                    case '5':
+                        selectColor('#ffffff');
+                        break;
+                    case 't': // 测试捏合
+                        simulatePinchTest();
+                        break;
+                }
+            });
+        }
+        
+        // 选择工具
+        function selectTool(tool) {
+            currentTool = tool;
+            document.querySelectorAll('.btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            event.target.classList.add('active');
+            updateGestureDebug(`工具切换: ${tool === 'pen' ? '画笔' : '橡皮擦'}`);
+        }
+        
+        // 选择颜色
+        function selectColor(color) {
+            currentColor = color;
+            document.querySelectorAll('.color-btn').forEach(btn => {
+                btn.classList.remove('selected');
+            });
+            event.target.classList.add('selected');
+        }
+        
+        // 清空画布（带动画效果）
+        function clearCanvasWithAnimation() {
+            // 显示动画效果
+            const notice = document.getElementById('clearNotice');
+            notice.style.display = 'block';
+            setTimeout(() => {
+                notice.style.display = 'none';
+            }, 2000);
+            
+            // 清空画布
+            outputCtx.fillStyle = '#111';
+            outputCtx.fillRect(0, 0, outputCanvas.width, outputCanvas.height);
+            
+            updateGestureDebug('🎨 画板已清空');
+        }
+        
+        // 调整画布大小
+        function resizeCanvases() {
+            handCanvas.width = document.querySelector('.camera-box').clientWidth;
+            handCanvas.height = document.querySelector('.camera-box').clientHeight;
+            
+            outputCanvas.width = document.querySelector('.canvas-box').clientWidth;
+            outputCanvas.height = document.querySelector('.canvas-box').clientHeight;
+        }
+        
+        // 初始化摄像头
+        async function initCamera() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        width: { ideal: 640 },
+                        height: { ideal: 480 },
+                        facingMode: "user"
+                    },
+                    audio: false
+                });
+                
+                video.srcObject = stream;
+                
+                return new Promise((resolve) => {
+                    video.onloadedmetadata = () => {
+                        console.log("📹 摄像头已就绪");
+                        resolve(stream);
+                    };
+                });
+                
+            } catch (error) {
+                console.error("摄像头错误:", error);
+                throw error;
+            }
+        }
+        
+        // 初始化MediaPipe
+        async function initMediaPipeSimple() {
+            return new Promise((resolve, reject) => {
+                try {
+                    console.log("🔧 正在初始化MediaPipe...");
+                    
+                    if (typeof Hands === 'undefined') {
+                        throw new Error('MediaPipe库未找到');
+                    }
+                    
+                    hands = new Hands({
+                        locateFile: (file) => {
+                            return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+                        }
+                    });
+                    
+                    // 设置选项
+                    hands.setOptions({
+                        maxNumHands: 2,
+                        modelComplexity: 1,
+                        minDetectionConfidence: 0.7,
+                        minTrackingConfidence: 0.5
+                    });
+                    
+                    hands.onResults(onResults);
+                    
+                    // 开始处理视频帧
+                    startVideoProcessing();
+                    
+                    updateDebug('frameDebug', '🔄 开始处理视频帧');
+                    document.getElementById('mpStatus').textContent = '已启用';
+                    
+                    resolve();
+                    
+                } catch (error) {
+                    console.error("❌ MediaPipe初始化失败:", error);
+                    updateDebug('errorDebug', 'MediaPipe初始化失败: ' + error.message);
+                    reject(error);
+                }
+            });
+        }
+        
+        // 开始处理视频帧
+        function startVideoProcessing() {
+            let isProcessing = false;
+            
+            const processFrame = async () => {
+                if (!isProcessing && video.readyState >= 2) {
+                    isProcessing = true;
+                    try {
+                        await hands.send({image: video});
+                    } catch (error) {
+                        console.error("处理帧时出错:", error);
+                        updateDebug('errorDebug', '帧处理错误');
+                    }
+                    isProcessing = false;
+                }
+                requestAnimationFrame(processFrame);
+            };
+            
+            processFrame();
+        }
+        
+        // 处理MediaPipe结果
+        function onResults(results) {
+            updateDebug('frameDebug', `✅ 帧已处理 (${Date.now()})`);
+            
+            // 清空手部画布
+            handCtx.clearRect(0, 0, handCanvas.width, handCanvas.height);
+            
+            // 绘制摄像头画面
+            handCtx.drawImage(results.image, 0, 0, handCanvas.width, handCanvas.height);
+            
+            // 检查是否有手部检测结果
+            const hasHands = results.multiHandLandmarks && results.multiHandLandmarks.length > 0;
+            
+            if (hasHands) {
+                const handCount = results.multiHandLandmarks.length;
+                const landmarks = results.multiHandLandmarks[0];
+                
+                // 更新显示
+                document.getElementById('handCount').textContent = handCount;
+                updateDebug('landmarkDebug', `✅ 检测到${handCount}只手`);
+                
+                // 绘制手部关键点
+                drawHandLandmarks(landmarks);
+                
+                // 检测各种手势
+                detectAllGestures(landmarks);
+                
+                lastHandUpdate = Date.now();
+                
+            } else {
+                document.getElementById('handCount').textContent = 0;
+                updateDebug('landmarkDebug', '❌ 未检测到手部');
+                
+                if (isDrawing) {
+                    stopDrawing();
+                }
+                
+                // 显示测试点消失
+                document.getElementById('testPoint').style.display = 'none';
+                
+                // 更新手势状态
+                updateGestureState('等待手部...');
+                
+                if (Date.now() - lastHandUpdate > 2000) {
+                    updateDebug('errorDebug', '请将手部放在摄像头前，确保光线充足');
+                }
+            }
+        }
+        
+        // 绘制手部关键点
+        function drawHandLandmarks(landmarks) {
+            // 绘制关键点连线
+            const connections = [
+                [0,1], [1,2], [2,3], [3,4],
+                [0,5], [5,6], [6,7], [7,8],
+                [0,9], [9,10], [10,11], [11,12],
+                [0,13], [13,14], [14,15], [15,16],
+                [0,17], [17,18], [18,19], [19,20]
+            ];
+            
+            // 绘制连线
+            handCtx.strokeStyle = 'rgba(0, 255, 0, 0.5)';
+            handCtx.lineWidth = 2;
+            
+            for (const [start, end] of connections) {
+                const startX = landmarks[start].x * handCanvas.width;
+                const startY = landmarks[start].y * handCanvas.height;
+                const endX = landmarks[end].x * handCanvas.width;
+                const endY = landmarks[end].y * handCanvas.height;
+                
+                handCtx.beginPath();
+                handCtx.moveTo(startX, startY);
+                handCtx.lineTo(endX, endY);
+                handCtx.stroke();
+            }
+            
+            // 绘制关键点
+            for (let i = 0; i < landmarks.length; i++) {
+                const x = landmarks[i].x * handCanvas.width;
+                const y = landmarks[i].y * handCanvas.height;
+                
+                // 特别标注拇指指尖(4)和食指指尖(8)
+                if (i === 4 || i === 8) {
+                    handCtx.fillStyle = i === 4 ? 'rgba(255, 255, 0, 0.8)' : 'rgba(255, 0, 0, 0.8)';
+                    handCtx.beginPath();
+                    handCtx.arc(x, y, 8, 0, Math.PI * 2);
+                    handCtx.fill();
+                    
+                    // 显示测试点
+                    if (i === 8) {
+                        const testPoint = document.getElementById('testPoint');
+                        testPoint.style.display = 'block';
+                        testPoint.style.left = x + 'px';
+                        testPoint.style.top = y + 'px';
+                    }
+                } else {
+                    handCtx.fillStyle = 'rgba(0, 255, 0, 0.6)';
+                    handCtx.beginPath();
+                    handCtx.arc(x, y, 4, 0, Math.PI * 2);
+                    handCtx.fill();
+                }
+            }
+        }
+        
+        // 检测所有手势
+        function detectAllGestures(landmarks) {
+            try {
+                const currentTime = Date.now();
+                
+                // 检测捏合手势
+                const thumbTip = landmarks[HAND_LANDMARKS.THUMB_TIP];
+                const indexTip = landmarks[HAND_LANDMARKS.INDEX_FINGER_TIP];
+                const middleTip = landmarks[HAND_LANDMARKS.MIDDLE_FINGER_TIP];
+                const ringTip = landmarks[HAND_LANDMARKS.RING_FINGER_TIP];
+                const pinkyTip = landmarks[HAND_LANDMARKS.PINKY_TIP];
+                
+                // 计算捏合距离
+                const dx = thumbTip.x - indexTip.x;
+                const dy = thumbTip.y - indexTip.y;
+                const pinchDistance = Math.sqrt(dx * dx + dy * dy);
+                
+                // 更新显示
+                document.getElementById('pinchValue').textContent = pinchDistance.toFixed(3);
+                
+                // 高亮显示捏合距离
+                const pinchValueElement = document.getElementById('pinchValue');
+                if (pinchDistance < PINCH_THRESHOLD) {
+                    pinchValueElement.style.color = '#4ade80';
+                    pinchValueElement.style.fontWeight = 'bold';
+                } else {
+                    pinchValueElement.style.color = '#ff4444';
+                    pinchValueElement.style.fontWeight = 'normal';
+                }
+                
+                // 检测剪刀手势（✌️）
+                const isScissorsGesture = detectScissorsGesture(landmarks);
+                
+                // 更新调试信息
+                document.getElementById('scissorsDebug').textContent = 
+                    isScissorsGesture ? '✌️ 检测到剪刀手' : '未检测';
+                document.getElementById('scissorsDebug').style.color = 
+                    isScissorsGesture ? '#4ade80' : '#fff';
+                
+                // 处理剪刀手势（防止重复触发）
+                if (isScissorsGesture && currentTime - lastGestureTime > gestureCooldown) {
+                    lastGestureTime = currentTime;
+                    clearCanvasWithAnimation();
+                    updateGestureState('✌️ 清空画板');
+                    updateGestureDebug('🎯 剪刀手势触发 - 清空画板');
+                    return; // 如果检测到剪刀手势，就不处理捏合手势
+                }
+                
+                // 处理捏合手势 - 0.04高精度
+                if (pinchDistance < PINCH_THRESHOLD) {
+                    // 捏合状态 - 开始绘画
+                    const canvasX = indexTip.x * outputCanvas.width;
+                    const canvasY = indexTip.y * outputCanvas.height;
+                    
+                    updateGestureState(`👌 绘画中 (${pinchDistance.toFixed(3)})`);
+                    updateDebug('pinchDebug', `✅ 已捏合 (${pinchDistance.toFixed(3)})`);
+                    document.getElementById('pinchDebug').style.color = '#4ade80';
+                    document.getElementById('pinchDebug').style.fontWeight = 'bold';
+                    
+                    if (!isDrawing) {
+                        startDrawing(canvasX, canvasY);
+                    } else {
+                        continueDrawing(canvasX, canvasY);
+                    }
+                    
+                } else {
+                    // 未捏合 - 停止绘画
+                    const distanceText = pinchDistance.toFixed(3);
+                    updateGestureState(`✋ 未捏合 (${distanceText})`);
+                    updateDebug('pinchDebug', `❌ 距离: ${distanceText}`);
+                    document.getElementById('pinchDebug').style.color = '#ff4444';
+                    document.getElementById('pinchDebug').style.fontWeight = 'normal';
+                    
+                    if (isDrawing) {
+                        stopDrawing();
+                    }
+                }
+                
+                // 更新阈值状态显示
+                updateThresholdStatus(pinchDistance);
+                
+            } catch (error) {
+                console.error("手势检测错误:", error);
+                updateDebug('errorDebug', '手势检测错误');
+            }
+        }
+        
+        // 更新阈值状态显示
+        function updateThresholdStatus(pinchDistance) {
+            const thresholdElement = document.getElementById('thresholdStatus');
+            
+            if (pinchDistance < PINCH_THRESHOLD) {
+                thresholdElement.textContent = `✅ 已捏合 (${pinchDistance.toFixed(3)})`;
+                thresholdElement.style.color = '#4ade80';
+            } else {
+                thresholdElement.textContent = `❌ 距离: ${pinchDistance.toFixed(3)} (需要 < ${PINCH_THRESHOLD})`;
+                thresholdElement.style.color = '#ff4444';
+            }
+        }
+        
+        // 检测剪刀手势（✌️）
+        function detectScissorsGesture(landmarks) {
+            try {
+                const indexTip = landmarks[HAND_LANDMARKS.INDEX_FINGER_TIP];
+                const middleTip = landmarks[HAND_LANDMARKS.MIDDLE_FINGER_TIP];
+                const ringTip = landmarks[HAND_LANDMARKS.RING_FINGER_TIP];
+                const pinkyTip = landmarks[HAND_LANDMARKS.PINKY_TIP];
+                const wrist = landmarks[HAND_LANDMARKS.WRIST];
+                
+                // 计算各手指指尖到手腕的距离
+                const indexToWrist = calculateDistance(indexTip, wrist);
+                const middleToWrist = calculateDistance(middleTip, wrist);
+                const ringToWrist = calculateDistance(ringTip, wrist);
+                const pinkyToWrist = calculateDistance(pinkyTip, wrist);
+                
+                // 剪刀手条件：食指和中指伸出，无名指和小指收起
+                const isIndexExtended = indexToWrist > 0.25;
+                const isMiddleExtended = middleToWrist > 0.25;
+                const isRingClosed = ringToWrist < 0.15;
+                const isPinkyClosed = pinkyToWrist < 0.15;
+                
+                // 检查食指和中指是否分开（形成V形）
+                const indexMiddleDist = calculateDistance(indexTip, middleTip);
+                const isFingersSeparated = indexMiddleDist > 0.1;
+                
+                return isIndexExtended && isMiddleExtended && 
+                       isRingClosed && isPinkyClosed && 
+                       isFingersSeparated;
+                
+            } catch (error) {
+                console.error("剪刀手势检测错误:", error);
+                return false;
+            }
+        }
+        
+        // 计算两点之间的距离
+        function calculateDistance(p1, p2) {
+            const dx = p1.x - p2.x;
+            const dy = p1.y - p2.y;
+            return Math.sqrt(dx * dx + dy * dy);
+        }
+        
+        // 开始绘画
+        function startDrawing(x, y) {
+            isDrawing = true;
+            lastX = x;
+            lastY = y;
+            
+            // 绘制第一个点
+            outputCtx.beginPath();
+            outputCtx.arc(x, y, currentSize/2, 0, Math.PI * 2);
+            outputCtx.fillStyle = currentTool === 'eraser' ? '#111' : currentColor;
+            outputCtx.fill();
+        }
+        
+        // 继续绘画
+        function continueDrawing(x, y) {
+            if (!isDrawing) return;
+            
+            outputCtx.beginPath();
+            outputCtx.moveTo(lastX, lastY);
+            outputCtx.lineTo(x, y);
+            outputCtx.strokeStyle = currentTool === 'eraser' ? '#111' : currentColor;
+            outputCtx.lineWidth = currentTool === 'eraser' ? currentSize * 2 : currentSize;
+            outputCtx.stroke();
+            
+            lastX = x;
+            lastY = y;
+        }
+        
+        // 停止绘画
+        function stopDrawing() {
+            isDrawing = false;
+        }
+        
+        // 设置鼠标绘画
+        function setupMouseDrawing() {
+            outputCanvas.addEventListener('mousedown', (e) => {
+                const rect = outputCanvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                startDrawing(x, y);
+            });
+            
+            outputCanvas.addEventListener('mousemove', (e) => {
+                if (!isDrawing) return;
+                const rect = outputCanvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                continueDrawing(x, y);
+            });
+            
+            outputCanvas.addEventListener('mouseup', stopDrawing);
+            outputCanvas.addEventListener('mouseleave', stopDrawing);
+        }
+        
+        // 模拟捏合测试
+        function simulatePinchTest() {
+            console.log("🧪 模拟捏合测试");
+            console.log(`阈值: ${PINCH_THRESHOLD}`);
+            console.log("提示: 需要拇指和食指靠近 (距离 < 0.04)");
+        }
+        
+        // 更新调试信息
+        function updateDebug(elementId, text) {
+            const element = document.getElementById(elementId);
+            if (element) {
+                element.textContent = text;
+            }
+        }
+        
+        // 更新手势调试信息
+        function updateGestureDebug(text) {
+            updateDebug('gestureDebug', text);
+        }
+        
+        // 更新手势状态显示
+        function updateGestureState(text) {
+            const element = document.getElementById('currentGesture');
+            if (element) {
+                element.textContent = text;
+            }
+        }
+        
+        // 页面加载完成
+        window.addEventListener('load', init);
+        
+        // 添加控制台提示
+        console.log("🚀 手势绘画系统已加载 (高精度版)");
+        console.log("📊 捏合阈值: " + PINCH_THRESHOLD + " (需要手指靠近)");
+        console.log("🎯 快捷手势:");
+        console.log("  👌 捏合手势 - 需要手指靠近才能绘画");
+        console.log("  ✌️ 剪刀手势 - 清空画板");
+        console.log("  👆 伸食指 - 选择工具");
+        console.log("💡 提示: 按 't' 键查看捏合测试信息");
+    </script>
+</body>
+</html>
